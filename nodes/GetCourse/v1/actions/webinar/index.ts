@@ -6,24 +6,43 @@ import type {
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
-import { toItems } from '../../helpers/request';
+import { offsetOption, returnAllProperties } from '../../descriptions/common';
+import { offsetValue, toItems } from '../../helpers/request';
+import { toGetCourseDateTime } from '../../../../../utils/dates';
 import { splitList } from '../../../../../utils/query';
 import { unknownOperation } from '../../../../../utils/router';
-import { techApiRequest } from '../../transport';
+import { compactQuery, techApiRequest, techApiRequestAllItems } from '../../transport';
 
 const showFor = (operations: string[]): INodeProperties['displayOptions'] => ({
 	show: { resource: ['webinar'], operation: operations },
 });
 
+/** The two webinar types `type` takes; the answer spells them in `subtype`. */
+const WEBINAR_TYPES = [
+	{ name: 'Automatic Webinar', value: 'AutoWebinar' },
+	{ name: 'Live Webinar', value: 'LiveWebinar' },
+];
+
+/** What Include adds to a participant, and the flag of `get-webinar-stat` that asks for it. */
+const STAT_PARTS = [
+	{ name: 'Clicks on Sales Blocks', value: 'clicks', flag: 'show_clicks' },
+	{ name: 'Comments', value: 'comments', flag: 'show_comments' },
+	{ name: 'Orders', value: 'deals', flag: 'show_deals' },
+	{ name: 'Payments', value: 'payments', flag: 'show_payments' },
+	{ name: 'Presence', value: 'presence', flag: 'show_presence' },
+];
+
 /** The three operations that name a single webinar to act on. */
 const SINGLE = ['addComment', 'moderateComment', 'moderateUser'];
 
 /**
- * Вебинары — the room, its chat, and the two ways to police it.
+ * Вебинары — the room, its chat, its audience, and the two ways to police it.
  *
- * Two reads and three writes. The reads are the only listing the API has: no
- * filter, no paging, no search, and «Get Many» is also what the webinar
- * dropdowns elsewhere in this node are built from.
+ * Three reads and three writes. `get-all-webinars` took no parameters until the
+ * specification of November 2026 gave it `type`, `limit` and `offset`; it is
+ * also what the webinar dropdowns elsewhere in this node are built from. A bare
+ * call still answered every webinar, more than the 100 the specification gives
+ * as its default (12.11.2026). `get-webinar-stat` is the audience of one launch.
  *
  * A note on authentication: alone among the sixty-five endpoints, these five
  * declare no `security` block in GetCourse's own OpenAPI document. That is an
@@ -51,7 +70,7 @@ export const description: INodeProperties[] = [
 				value: 'getMany',
 				action: 'Get many webinars',
 				description:
-					'Все вебинары аккаунта. The endpoint takes no parameters at all — no filter, no limit, no offset — so an account with many webinars returns all of them every time.',
+					'Все вебинары аккаунта, от старых к новым по ID. Return All is on by default, as the operation read everything before it could do otherwise; Options narrow the list to live or automatic webinars.',
 			},
 			{
 				name: 'Get Many by IDs',
@@ -59,6 +78,13 @@ export const description: INodeProperties[] = [
 				action: 'Get many webinars by ID',
 				description:
 					'Вебинары по списку ID. A read that GetCourse implemented as a POST for the sake of the array — it creates and changes nothing.',
+			},
+			{
+				name: 'Get Stats',
+				value: 'getStats',
+				action: 'Get the participants of a webinar',
+				description:
+					'Статистика участников вебинара — one item per participant of a launch, the latest unless Options name another: name, email, phone, and with Include their presence, comments, clicks on sales blocks, orders and payments',
 			},
 			{
 				name: 'Moderate Comment',
@@ -84,6 +110,83 @@ export const description: INodeProperties[] = [
 		default: '',
 		displayOptions: showFor(['moderateComment', 'moderateUser']),
 	},
+	// Return All is on by default for Get Many: until 0.6.0 it read every webinar, and a
+	// workflow saved then stores no Return All of its own, so it keeps reading them all.
+	...returnAllProperties(showFor(['getMany'])).map((property) =>
+		property.name === 'returnAll' ? { ...property, default: true } : property,
+	),
+	{
+		displayName: 'Options',
+		name: 'options',
+		type: 'collection',
+		placeholder: 'Add option',
+		default: {},
+		displayOptions: showFor(['getMany']),
+		options: [
+			offsetOption('вебинаров'),
+			{
+				displayName: 'Type',
+				name: 'type',
+				type: 'options',
+				default: 'LiveWebinar',
+				options: WEBINAR_TYPES,
+				description: 'Только вебинары этого вида — subtype in the answer, while its type is hangouts for both',
+			},
+		],
+	},
+	...returnAllProperties(showFor(['getStats'])),
+	{
+		displayName: 'Options',
+		name: 'options',
+		type: 'collection',
+		placeholder: 'Add option',
+		default: {},
+		displayOptions: showFor(['getStats']),
+		options: [
+			{
+				displayName: 'Include',
+				name: 'include',
+				type: 'multiOptions',
+				default: [],
+				options: STAT_PARTS.map(({ name, value }) => ({ name, value })),
+				description:
+					'Что добавить к каждому участнику. Each part is an empty list unless asked for, so ask only for what the workflow reads.',
+			},
+			{
+				displayName: 'Launch Number',
+				name: 'launchNumber',
+				type: 'number',
+				typeOptions: { minValue: 1 },
+				default: 1,
+				description: 'Номер запуска. Left out, GetCourse takes the latest one.',
+			},
+			offsetOption('участников'),
+			{
+				displayName: 'Type',
+				name: 'type',
+				type: 'options',
+				default: 'LiveWebinar',
+				options: WEBINAR_TYPES,
+				description: 'Тип вебинара, если его нужно указать явно',
+			},
+			{
+				displayName: 'Webinar Date From',
+				name: 'minDate',
+				type: 'dateTime',
+				default: '',
+				description:
+					'Нижняя граница даты вебинара. Sent as wall-clock time in the workflow timezone, YYYY-MM-DD HH:MM:SS.',
+			},
+			{
+				displayName: 'Webinar Date To',
+				name: 'maxDate',
+				type: 'dateTime',
+				default: '',
+				description:
+					'Верхняя граница даты вебинара. Sent as wall-clock time in the workflow timezone, YYYY-MM-DD HH:MM:SS.',
+			},
+		],
+	},
 	{
 		displayName: 'Webinar Name or ID',
 		name: 'webinarId',
@@ -94,6 +197,17 @@ export const description: INodeProperties[] = [
 		displayOptions: showFor(SINGLE),
 		description:
 			'Вебинар, в чате которого работаем. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+	},
+	{
+		displayName: 'Webinar Name or ID',
+		name: 'webinarId',
+		type: 'options',
+		typeOptions: { loadOptionsMethod: 'getWebinars' },
+		default: '',
+		required: true,
+		displayOptions: showFor(['getStats']),
+		description:
+			'Вебинар, участники которого нужны. A webinar that has never been launched answers «Launch model is not found». Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 	},
 	{
 		displayName: 'Webinar Names or IDs',
@@ -343,9 +457,98 @@ function webinarItems(data: unknown): INodeExecutionData[] {
 	return rows.map((row) => ({ json: row }));
 }
 
-/** `GET /webinar/get-all-webinars` — the whole list, because there is no other. */
-async function getWebinars(this: IExecuteFunctions): Promise<INodeExecutionData[]> {
-	return webinarItems(await techApiRequest.call(this, 'GET', '/webinar/get-all-webinars'));
+/**
+ * `GET /webinar/get-all-webinars`, walked by `limit` and `offset`.
+ *
+ * Ordered by ID upwards, so a webinar created during the walk lands at the end.
+ * The specification's maximum is 1000 (1001 is not refused, unlike on calls),
+ * so pages are 1000.
+ */
+async function getWebinars(this: IExecuteFunctions, itemIndex: number): Promise<INodeExecutionData[]> {
+	const returnAll = this.getNodeParameter('returnAll', itemIndex, true) as boolean;
+	const limit = this.getNodeParameter('limit', itemIndex, 50) as number;
+	const options = this.getNodeParameter('options', itemIndex, {}) as IDataObject;
+
+	const rows = await techApiRequestAllItems.call(
+		this,
+		'/webinar/get-all-webinars',
+		compactQuery({ type: options.type }),
+		{
+			pageSize: 1000,
+			offset: offsetValue.call(this, options.offset, itemIndex),
+			...(returnAll ? {} : { limit: Math.max(1, limit) }),
+		},
+	);
+
+	return rows.map((row) => ({ json: row }));
+}
+
+/**
+ * `GET /webinar/get-webinar-stat` — the participants of one launch, one item each.
+ *
+ * The answer is `{webinarId, launchNumber, users}` and the paging runs over
+ * `users`. Left without a launch number GetCourse takes the latest launch, so
+ * the first page's number is pinned for the rest of the walk: a launch that
+ * starts in the middle of it must not mix two audiences into one list.
+ */
+async function getWebinarStats(
+	this: IExecuteFunctions,
+	itemIndex: number,
+): Promise<INodeExecutionData[]> {
+	const webinarId = requireNumber.call(this, 'webinarId', itemIndex, 'Webinar');
+	const returnAll = this.getNodeParameter('returnAll', itemIndex, false) as boolean;
+	const limit = Math.max(1, this.getNodeParameter('limit', itemIndex, 50) as number);
+	const options = this.getNodeParameter('options', itemIndex, {}) as IDataObject;
+	const timezone = this.getTimezone();
+	const include = new Set(Array.isArray(options.include) ? options.include.map(String) : []);
+
+	const qs = compactQuery({
+		webinarId,
+		type: options.type,
+		launchNumber: optionalNumber(options.launchNumber),
+		minDate: toGetCourseDateTime(options.minDate, timezone),
+		maxDate: toGetCourseDateTime(options.maxDate, timezone),
+	});
+	for (const part of STAT_PARTS) if (include.has(part.value)) qs[part.flag] = true;
+
+	const pageSize = 1000;
+	let offset = offsetValue.call(this, options.offset, itemIndex);
+	let previousHead: string | undefined;
+	const out: INodeExecutionData[] = [];
+
+	for (let page = 0; page < 10_000; page++) {
+		const wanted = returnAll ? pageSize : Math.min(pageSize, limit - out.length);
+		if (wanted <= 0) break;
+
+		const data = await techApiRequest.call(this, 'GET', '/webinar/get-webinar-stat', undefined, {
+			...qs,
+			limit: wanted,
+			offset,
+		});
+		const answer = (data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {}) as IDataObject;
+		const users = Array.isArray(answer.users) ? (answer.users as IDataObject[]) : [];
+		if (users.length === 0) break;
+
+		const head = JSON.stringify(users[0]);
+		if (head === previousHead) {
+			throw new NodeOperationError(this.getNode(), 'GetCourse answered the same page twice', {
+				description: `get-webinar-stat returned the same first participant at offset ${offset} as before, so it is not moving through the list.`,
+				itemIndex,
+			});
+		}
+		previousHead = head;
+
+		if (qs.launchNumber === undefined && answer.launchNumber !== undefined) qs.launchNumber = answer.launchNumber;
+
+		for (const user of users) {
+			out.push({ json: { webinarId: answer.webinarId ?? webinarId, launchNumber: answer.launchNumber, ...user } });
+		}
+
+		if (users.length < wanted) break;
+		offset += users.length;
+	}
+
+	return out;
 }
 
 /** `POST /webinar/get-webinars-by-ids` — a read, in spite of the method. */
@@ -498,7 +701,9 @@ export async function execute(
 ): Promise<INodeExecutionData[]> {
 	switch (operation) {
 		case 'getMany':
-			return await getWebinars.call(this);
+			return await getWebinars.call(this, itemIndex);
+		case 'getStats':
+			return await getWebinarStats.call(this, itemIndex);
 		case 'getByIds':
 			return await getWebinarsByIds.call(this, itemIndex);
 		case 'addComment':

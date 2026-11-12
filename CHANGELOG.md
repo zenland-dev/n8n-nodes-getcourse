@@ -12,6 +12,37 @@ unavoidable it is a major version, and this file says exactly what to change and
 Below 1.0.0 that slot is the minor number, which is what semantic versioning reserves it for,
 and a release that renames or removes anything says **action required** in its heading.
 
+## [0.6.0] — 2026-11-12
+
+### Added
+
+- **Call → Get Many** (`GET /call/get-calls`, in the Tech API specification since November 2026):
+  the calls of the account, newest first, each with its manager, result, `description`,
+  `comment` and the phone calls it was made of. Options: **Created After**, **Created Before**,
+  **Manager** and **Offset**. Dates go out as `YYYY-MM-DD HH:MM:SS` in the workflow time zone;
+  GetCourse refuses an ISO date there. A call made during a long read shifts the rows by one, and
+  the row that would come twice is dropped. The old description can now be read before Set
+  Description replaces it.
+- **Webinar → Get Stats** (`GET /webinar/get-webinar-stat`): one item per participant of a
+  launch, with `webinarId` and `launchNumber`. **Include** asks for presence, comments, clicks on
+  sales blocks, orders and payments; Options also take a launch number, a webinar date range and
+  Offset. Without a launch number GetCourse takes the latest launch, and the node keeps that
+  launch for every further page of the same read.
+- **Webhook → Get Many** (`GET /list-uri`): what the developer key is subscribed to, in every
+  school it is used in, with `account`, `uri`, the event pair and its name. It answers outside
+  the usual envelope, as `set-uri` does; the transport now passes on what stands beside
+  `success` in such an answer, and `set-uri`, which has nothing there, answers as before.
+- **Webinar → Get Many** has **Type** (live or automatic) and **Offset** under Options, and
+  **Return All** and **Limit**. Return All is on by default, so a workflow saved before keeps
+  reading every webinar. It reads 1000 webinars a request.
+
+### Changed
+
+- The descriptions that said the API cannot list calls or webhook subscriptions now point to the
+  new operations.
+- Checked read-only through the compiled node on a live school: every new read and option above.
+  No operation, resource or credential was renamed or removed.
+
 ## [0.5.0] — 2026-11-12
 
 ### Added

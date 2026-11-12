@@ -119,10 +119,11 @@ export const WEBHOOK_EVENTS: INodePropertyOptions[] = [
 /**
  * The subscription side of GetCourse webhooks.
  *
- * `POST /set-uri` is the whole feature: one call binds one event to one address,
- * and the same call with `subscribe: 0` releases it. There is no listing, no
- * subscription id and no delete path, so the pair «address plus event» is the
- * only handle a workflow has on what it once registered.
+ * `POST /set-uri` binds one event to one address, and the same call with
+ * `subscribe: 0` releases it. There is no subscription id and no delete path, so
+ * the pair «address plus event» is the only handle a workflow has on what it once
+ * registered. `GET /list-uri` (in the specification since November 2026) lists
+ * those pairs for the developer key, across every school it is used in.
  */
 export const description: INodeProperties[] = [
 	{
@@ -133,6 +134,13 @@ export const description: INodeProperties[] = [
 		default: 'subscribe',
 		displayOptions: { show: { resource: ['webhook'] } },
 		options: [
+			{
+				name: 'Get Many',
+				value: 'getMany',
+				action: 'Get many webhook subscriptions',
+				description:
+					'Подписки ключа разработчика — in every school the key is used in, not only this one: account (системный домен школы), uri, event_object_id, event_id. The school API keys are not in the answer.',
+			},
 			{
 				name: 'Subscribe',
 				value: 'subscribe',
@@ -145,17 +153,17 @@ export const description: INodeProperties[] = [
 				value: 'unsubscribe',
 				action: 'Unsubscribe a URL from an event',
 				description:
-					'Отписать адрес от события — тот же вызов с subscribe: 0. The URL has to be repeated exactly as it was subscribed, down to the trailing slash, because there is no subscription ID and no way to list what is currently subscribed.',
+					'Отписать адрес от события — тот же вызов с subscribe: 0. The URL has to be repeated exactly as it was subscribed, down to the trailing slash, because there is no subscription ID; Get Many shows it as GetCourse keeps it.',
 			},
 		],
 	},
 	{
 		displayName:
-			'Один вызов подписывает ровно одно событие: чтобы получать несколько, вызовите узел несколько раз. Подписка принадлежит ключу разработчика, а не воркфлоу — удаление воркфлоу её не снимает, и увидеть список подписок в API нельзя, так что отписываться нужно явно и тем же адресом. The GetCourse Trigger node in this package makes and removes exactly this subscription by itself, so reach for this resource only when the trigger cannot: an address outside n8n, or a subscription somebody registered earlier and now wants inspected or cleared. На событие приходится один адрес: subscribing here replaces whatever that event already pointed at, a running GetCourse Trigger included. GetCourse answers success either way and lists nothing, so the trigger goes on reporting healthy while receiving nothing — deactivating and reactivating its workflow re-subscribes it.',
+			'Один вызов подписывает ровно одно событие: чтобы получать несколько, вызовите узел несколько раз. Подписка принадлежит ключу разработчика, а не воркфлоу — удаление воркфлоу её не снимает, так что отписываться нужно явно и тем же адресом, а Get Many показывает, что подписано сейчас. The GetCourse Trigger node in this package makes and removes exactly this subscription by itself, so reach for this resource only when the trigger cannot: an address outside n8n, or a subscription somebody registered earlier and now wants inspected or cleared. На событие приходится один адрес: subscribing here replaces whatever that event already pointed at, a running GetCourse Trigger included. GetCourse answers success either way, so the trigger goes on reporting healthy while receiving nothing — Get Many shows where the event points now, and deactivating and reactivating the trigger workflow re-subscribes it.',
 		name: 'webhookNotice',
 		type: 'notice',
 		default: '',
-		displayOptions: { show: { resource: ['webhook'] } },
+		displayOptions: showFor(['subscribe', 'unsubscribe']),
 	},
 	{
 		displayName: 'Event',
@@ -250,11 +258,33 @@ async function setUri(
 	return toItems(data, {}).map((row) => ({ json: { ...echo, ...row } }));
 }
 
+/**
+ * `GET /list-uri` — every subscription of the developer key, one item each.
+ *
+ * It answers like `set-uri`, outside the envelope: `{success, unsubscribed,
+ * not_found, hooks}`, which `readEnvelope` hands over as `data`. The event pair
+ * and its name are added the way Subscribe reports them; no hooks is no items.
+ */
+async function listUri(this: IExecuteFunctions): Promise<INodeExecutionData[]> {
+	const data = await techApiRequest.call(this, 'GET', '/list-uri');
+	const hooks =
+		data !== null && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as IDataObject).hooks)
+			? ((data as IDataObject).hooks as IDataObject[])
+			: [];
+
+	return hooks.map((hook) => {
+		const event = `${String(hook.event_object_id)}:${String(hook.event_id)}`;
+		const name = WEBHOOK_EVENTS.find((option) => option.value === event)?.name ?? null;
+		return { json: { ...hook, event, event_name: name } };
+	});
+}
+
 export async function execute(
 	this: IExecuteFunctions,
 	operation: string,
 	itemIndex: number,
 ): Promise<INodeExecutionData[]> {
+	if (operation === 'getMany') return await listUri.call(this);
 	if (operation === 'subscribe') return await setUri.call(this, 1, itemIndex);
 	if (operation === 'unsubscribe') return await setUri.call(this, 0, itemIndex);
 

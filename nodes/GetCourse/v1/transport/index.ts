@@ -258,10 +258,15 @@ export function readEnvelope(
 	// `success` is `"OK"` on every accepted call. Nothing else has been seen in
 	// that field, so anything else is treated as a refusal rather than guessed at.
 	if (isObject && 'success' in body) {
-		const flag = (body as IDataObject).success;
+		const { success: flag, ...rest } = body as IDataObject;
 		const ok = flag === true || flag === 1 || String(flag).trim().toUpperCase() === 'OK';
 
-		return { status: ok, message: ok ? '' : String(flag), code: status, errors: [], data: [] };
+		// `GET /list-uri` answers in the same shape, with its list beside the flag:
+		// `{success, unsubscribed, not_found, hooks}`. Whatever stands there is the
+		// answer. `set-uri` has nothing beside it and keeps answering `data: []`.
+		const data = Object.keys(rest).length > 0 ? rest : [];
+
+		return { status: ok, message: ok ? '' : String(flag), code: status, errors: [], data };
 	}
 
 	const text = String(body ?? '').trim();

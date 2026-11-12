@@ -11,7 +11,7 @@ GetCourse has two APIs that do not overlap and neither replaces the other:
 | Docs | [redoc](https://getcourse.ru/pl/postback/redoc) | [help/api](https://getcourse.ru/help/api) |
 | Keys | developer key **+** school key | the account's secret key |
 | Creates | nothing | users, orders, payments |
-| Bulk reads | offers, webinars, dictionaries — but never users or orders | users, orders, payments, group members |
+| Bulk reads | offers, webinars and their participants, calls, dictionaries — but never users or orders | users, orders, payments, group members |
 | Single reads | users, orders, offers, dialogs, lessons, webinars | nothing |
 
 So a real integration usually needs both: the Legacy node to create a user or export a
@@ -100,9 +100,9 @@ users or orders at all.
 | **Dialog** (5) | Add Comment · Add Note · Change Department · Close · Get History |
 | **HelpDesk Ticket** (5) | Add Comment · Add Note · Change Department · Close · Get History |
 | **Lesson** (3) | Get Many Answers · Add Comment to Answer · Set Answer Status |
-| **Webinar** (5) | Get Many · Get Many by IDs · Add Comment · Moderate Comment · Moderate User |
-| **Call** (2) | Set Description · Set Transcription |
-| **Webhook** (2) | Subscribe · Unsubscribe |
+| **Webinar** (6) | Get Many · Get Many by IDs · Get Stats · Add Comment · Moderate Comment · Moderate User |
+| **Call** (3) | Get Many · Set Description · Set Transcription |
+| **Webhook** (3) | Get Many · Subscribe · Unsubscribe |
 | **Custom API Call** (1) | Make an API Call |
 
 Dropdowns read the live account wherever the API publishes a list: user groups, departments,
@@ -120,7 +120,27 @@ operation description rather than leaving to discovery:
 - **Set Groups replaces the whole membership list.** Add to Groups and Remove From Groups
   are the incremental pair.
 - **Call → Set Description and Set Transcription overwrite.** A second call replaces the
-  text rather than appending to it, so a loop keeps only the last value.
+  text rather than appending to it, so a loop keeps only the last value. **Call → Get Many**
+  reads the old `description` first.
+
+**Call → Get Many** lists the calls of the account, newest first, with the phone calls each one
+was made of. The period goes out as `YYYY-MM-DD HH:MM:SS` in the workflow time zone: GetCourse
+refuses an ISO date there. A call made while a long list is being read pushes the rows down a
+place, and the node drops the row that comes twice.
+
+**Webinar → Get Stats** returns one item per participant of a launch, the latest unless Options
+name another, with `webinarId` and `launchNumber` on each. **Include** adds their presence,
+comments, clicks on sales blocks, orders and payments; each part is an empty list unless asked
+for. A webinar that has never run answers «Launch model is not found».
+
+**Webinar → Get Many** has **Type** (live or automatic) and **Offset**, and its Return All is on
+by default, as the operation read every webinar before it could do otherwise. In the answer
+`type` is `hangouts` for both kinds; the kind is in `subtype`.
+
+**Webhook → Get Many** lists what the developer key is subscribed to — in every school it is used
+in, not only the one in the credential — with `account`, `uri`, the event pair and its name. It
+is the way to see where an event points now: subscribing replaces the address an event had, a
+running trigger's included, and GetCourse answers success either way.
 
 ### Naming a user
 
@@ -285,7 +305,8 @@ delivered them. Splitting by object keeps every delivery attributable, and the n
 in an `eventType` accordingly.
 
 The subscription belongs to the developer key, not to the workflow: deleting the node
-without deactivating it first leaves GetCourse posting into a dead URL.
+without deactivating it first leaves GetCourse posting into a dead URL. **Webhook → Get Many**
+in the GetCourse node shows what the key is subscribed to.
 
 ### Verifying deliveries
 
