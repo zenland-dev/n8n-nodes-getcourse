@@ -147,6 +147,24 @@ export function returnAllProperties(
 }
 
 /**
+ * Where a paged list starts, as an entry of a list's Options collection.
+ *
+ * Without it a list was all or the first Limit rows: nothing past the first page
+ * of a long one could be read except by reading everything before it. With it,
+ * Limit and Offset read a long list in parts, one workflow run or loop pass each.
+ */
+export function offsetOption(rowsGenitive: string): INodeProperties {
+	return {
+		displayName: 'Offset',
+		name: 'offset',
+		type: 'number',
+		typeOptions: { minValue: 0 },
+		default: 0,
+		description: `Сколько ${rowsGenitive} пропустить с начала списка. With Return All off, the node reads Limit rows from there, so a long list can be read in parts: offset 0, then 10000, then 20000 with a limit of 10000.`,
+	};
+}
+
+/**
  * The custom-field editor for the Tech API.
  *
  * The Tech API writes custom fields by numeric ID and publishes no account-wide

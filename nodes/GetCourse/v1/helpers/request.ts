@@ -117,6 +117,28 @@ export function toItems(data: unknown, fallback: IDataObject = { success: true }
 	return [{ value: data }];
 }
 
+/**
+ * The Offset option as a whole number of rows to skip.
+ *
+ * An expression can hand over anything, and a fraction or a negative number would
+ * reach GetCourse as an offset it may read some other way than meant, so either
+ * is refused here with the value named.
+ */
+export function offsetValue(this: IExecuteFunctions, raw: unknown, itemIndex: number): number {
+	if (raw === undefined || raw === null || raw === '') return 0;
+
+	const offset = Number(raw);
+
+	if (!Number.isInteger(offset) || offset < 0) {
+		throw new NodeOperationError(this.getNode(), `"${String(raw)}" is not an offset`, {
+			description: 'Offset is the number of rows to skip: a whole number, 0 or more.',
+			itemIndex,
+		});
+	}
+
+	return offset;
+}
+
 /** Applies a client-side cap to an endpoint that has no server-side one. */
 export function applyLimit(rows: IDataObject[], returnAll: boolean, limit: number): IDataObject[] {
 	return returnAll ? rows : rows.slice(0, Math.max(1, limit));

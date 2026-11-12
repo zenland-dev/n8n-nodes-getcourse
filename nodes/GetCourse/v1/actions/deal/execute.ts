@@ -3,7 +3,7 @@ import { NodeOperationError } from 'n8n-workflow';
 
 import { splitList } from '../../../../../utils/query';
 import { unknownOperation } from '../../../../../utils/router';
-import { customFieldsPayload, dealId, toItems } from '../../helpers/request';
+import { customFieldsPayload, dealId, offsetValue, toItems } from '../../helpers/request';
 import { techApiRequest, techApiRequestAllItems } from '../../transport';
 
 /** The reads that differ in nothing but their path. */
@@ -40,12 +40,17 @@ async function getManyTags(
 ): Promise<INodeExecutionData[]> {
 	const returnAll = this.getNodeParameter('returnAll', itemIndex, false) as boolean;
 	const limit = this.getNodeParameter('limit', itemIndex, 50) as number;
+	const options = this.getNodeParameter('options', itemIndex, {}) as IDataObject;
 
 	const rows = await techApiRequestAllItems.call(
 		this,
 		'/deal/get-deals-tags',
 		{},
-		{ limit: returnAll ? undefined : Math.max(1, limit), pageSize: 100 },
+		{
+			limit: returnAll ? undefined : Math.max(1, limit),
+			pageSize: 100,
+			offset: offsetValue.call(this, options.offset, itemIndex),
+		},
 	);
 
 	return rows.map((row) => ({ json: row }));

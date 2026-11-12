@@ -2,6 +2,7 @@ import type { INodeProperties } from 'n8n-workflow';
 
 import type { ResourceModule } from '../../../../utils/router';
 import * as call from './call';
+import * as custom from './custom';
 import * as deal from './deal';
 import * as dialog from './dialog';
 import * as helpdesk from './helpdesk';
@@ -15,6 +16,7 @@ import * as webinar from './webinar';
 /** Keyed by the `resource` value, which is part of every saved workflow. */
 export const resources: Record<string, ResourceModule> = {
 	call,
+	custom,
 	deal,
 	dialog,
 	helpdesk,
@@ -28,6 +30,9 @@ export const resources: Record<string, ResourceModule> = {
 
 /**
  * Kept alphabetical: the linter enforces it, and so does finding things.
+ *
+ * Custom API Call is the way out for a method the node does not cover yet; it
+ * goes through the same transport, so it cannot send the key anywhere else.
  *
  * There is no Create and no Delete anywhere in this node, for any resource, and
  * that is the API's doing rather than an omission here — the Tech API reads and
@@ -46,6 +51,12 @@ export const resourceProperty: INodeProperties = {
 			name: 'Call',
 			value: 'call',
 			description: 'Звонок: комментарий и транскрибация. Both overwrite what is already there.',
+		},
+		{
+			name: 'Custom API Call',
+			value: 'custom',
+			description:
+				'Любой метод Tech API по его пути, для того, чего нет среди операций. The key goes only to the account address in the credential.',
 		},
 		{
 			name: 'Dialog',

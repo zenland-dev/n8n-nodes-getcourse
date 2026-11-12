@@ -3,6 +3,7 @@ import type { INodeProperties } from 'n8n-workflow';
 import {
 	customFieldsProperty,
 	dealIdProperty,
+	offsetOption,
 	returnAllProperties,
 } from '../../descriptions/common';
 
@@ -290,6 +291,15 @@ export const description: INodeProperties[] = [
 		'ID заказа в GetCourse — Get Many Tags lists them, and so does the order export in the GetCourse Legacy node',
 	),
 	...returnAllProperties(showFor(['getManyTags'])),
+	{
+		displayName: 'Options',
+		name: 'options',
+		type: 'collection',
+		placeholder: 'Add option',
+		default: {},
+		displayOptions: showFor(['getManyTags']),
+		options: [offsetOption('заказов')],
+	},
 	cancelNotice,
 	updateFields,
 	customFieldsProperty('deal', ['updateCustomFields']),

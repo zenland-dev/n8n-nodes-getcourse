@@ -103,6 +103,7 @@ users or orders at all.
 | **Webinar** (5) | Get Many · Get Many by IDs · Add Comment · Moderate Comment · Moderate User |
 | **Call** (2) | Set Description · Set Transcription |
 | **Webhook** (2) | Subscribe · Unsubscribe |
+| **Custom API Call** (1) | Make an API Call |
 
 Dropdowns read the live account wherever the API publishes a list: user groups, departments,
 personal managers, offers, cancellation reasons and webinars. Custom fields have one too — see
@@ -194,6 +195,39 @@ is newest first and read by offset, so a mailing created while a long list is be
 the rest down a row; the node drops the row that comes back twice. Several mailing IDs go out as
 `ids[]=…&ids[]=…`, the way the specification writes them: a comma list or a repeated `ids` gets
 a server error.
+
+### Long lists
+
+Offer → Get Many and Get Many Tags and Order → Get Many Tags read lists that GetCourse pages with
+a limit and an offset, with no filter and no total. **Return All** walks the whole list, however
+long, and stops at the first short page. Offers are read 250 a page.
+
+On a school with a long offer list, two things under **Options** help:
+
+- **Fields** on Offer → Get Many keeps only the keys you name, for example
+  `ID,title,price,currency,tags`. Most of an offer is its `products` and `params`, and each
+  offer is trimmed as soon as its page arrives, so the whole list never sits in memory.
+- **Offset** skips that many rows. With Return All off the node reads Limit rows from there, so a
+  long list can be read in parts — offset 0, 10000, 20000 with a limit of 10000 — in one loop or
+  over several runs. Offers come in order of ID, so an offer created while the list is being read
+  lands at the end and does not shift the parts already read.
+
+If GetCourse stops honouring the offset and answers the same page again, the node stops with an
+error rather than reading that page forever or returning a list it knows is incomplete.
+
+### Custom API Call
+
+For a Tech API method the node has no operation for. **Endpoint** is the method's path from the
+[Tech API reference](https://getcourse.ru/pl/postback/redoc), the part after `/pl/api/v1` —
+`/offer/get-offers`, say. Pick GET or POST, and give **Query Parameters** and, for POST, the
+**Body** as JSON objects. An array in the query goes out as `key[]=1&key[]=2`, which is how
+GetCourse reads one.
+
+The node attaches the key and sends the request to the account address in the credential, and
+nowhere else: a full URL, a query string inside the path, and `.` or `..` segments are refused.
+That is also why the credential is not offered in the HTTP Request node — there, whoever edits
+the workflow could point it at any address. The answer's `data` comes out as items, one per row
+when it is a list; **Full Response** returns the whole answer as one item instead.
 
 ## GetCourse Legacy node
 

@@ -266,6 +266,18 @@ export function readEnvelope(
 
 	const text = String(body ?? '').trim();
 
+	// A path GetCourse has no method for answers 404 with a page of its own rather
+	// than the envelope. Only Custom API Call can send such a path on purpose, so
+	// it is named as a path problem first.
+	if (status === 404) {
+		throw new NodeOperationError(this.getNode(), 'GetCourse has no API method at this path', {
+			description:
+				`${url} answered 404 outside the API's own format. Check the path against the Tech API ` +
+				'reference — in Custom API Call it is the part after /pl/api/v1. If every operation fails ' +
+				'this way, the account may serve the API on a domain of its own.',
+		});
+	}
+
 	throw new NodeOperationError(
 		this.getNode(),
 		'GetCourse answered with something other than API data',
@@ -299,34 +311,57 @@ export async function techApiCachedRequest(
 	);
 }
 
+export interface PagingOptions {
+	/** Rows to return at most; left out, the walk runs to the end of the list. */
+	limit?: number;
+	/** Rows asked for per request. */
+	pageSize?: number;
+	/** Rows to skip before the first one returned. */
+	offset?: number;
+	/**
+	 * Applied to each row as its page arrives, so only what it returns is kept.
+	 * Trimming after the walk would hold every full row in memory first.
+	 */
+	mapRow?: (row: IDataObject) => IDataObject;
+	/** Runaway guard; see the loop. */
+	maxPages?: number;
+}
+
 /**
  * Walks an endpoint that pages with `limit` and `offset`.
  *
  * The Tech API reports no total and no "next" marker, so the only end signal is
  * a page shorter than asked for — which also means a page that happens to be
  * exactly `pageSize` long costs one extra request to discover the end.
+ *
+ * Until 0.5.0 the walk stopped with an error after 500 pages, which at 100 rows
+ * a page made 50 000 the most any list could hold — and a large school has more
+ * offers than that. The guard that replaced it looks for the failure it was
+ * really there for, a server that ignores `offset` and answers the first page
+ * forever, and the page ceiling is left only as a last resort.
  */
 export async function techApiRequestAllItems(
 	this: GetCourseContext,
 	endpoint: string,
 	qs: IDataObject = {},
-	options: { limit?: number; pageSize?: number; maxPages?: number } = {},
+	options: PagingOptions = {},
 ): Promise<IDataObject[]> {
-	const pageSize = Math.max(1, options.pageSize ?? 100);
-	const maxPages = options.maxPages ?? 500;
+	const pageSize = Math.max(1, Math.floor(options.pageSize ?? 100));
+	const start = Math.max(0, Math.floor(options.offset ?? 0));
+	const maxPages = options.maxPages ?? 20_000;
 	const rows: IDataObject[] = [];
+	let previousHead: string | undefined;
 
 	for (let page = 0; ; page++) {
-		// The cap exists so a paging bug cannot run forever, not to trim a result.
-		// Reaching it means the answer is incomplete, and returning it as though it
-		// were the whole list is the one outcome worth refusing: a workflow that
-		// reconciles against a truncated list deletes what it could not see.
+		// Reaching the ceiling means the answer is incomplete, and returning it as
+		// though it were the whole list is the one outcome worth refusing: a workflow
+		// that reconciles against a truncated list deletes what it could not see.
 		if (page >= maxPages) {
 			throw new NodeOperationError(this.getNode(), `More than ${rows.length} rows to read`, {
 				description:
-					`${endpoint} is still returning rows after ${maxPages} pages. Narrow the request, or ` +
-					'turn Return All off and take a defined number — this node will not hand back a ' +
-					'silently shortened list.',
+					`${endpoint} is still returning rows after ${maxPages} pages. Read it in parts with ` +
+					'Return All off, a Limit and an Offset — this node will not hand back a silently ' +
+					'shortened list.',
 			});
 		}
 
@@ -334,14 +369,29 @@ export async function techApiRequestAllItems(
 			options.limit === undefined ? pageSize : Math.min(pageSize, options.limit - rows.length);
 		if (wanted <= 0) break;
 
+		const offset = start + page * pageSize;
 		const batch = (await techApiRequest.call(this, 'GET', endpoint, undefined, {
 			...qs,
 			limit: wanted,
-			offset: page * pageSize,
+			offset,
 		})) as IDataObject[] | undefined;
 
 		if (!Array.isArray(batch) || batch.length === 0) break;
-		rows.push(...batch);
+
+		// A page that opens with the same row as the one before means the offset was
+		// not applied, and the walk would collect that page until the ceiling.
+		const head = JSON.stringify(batch[0]);
+		if (head === previousHead) {
+			throw new NodeOperationError(this.getNode(), 'GetCourse answered the same page twice', {
+				description:
+					`${endpoint} returned the same first row at offset ${offset} as at the offset before, ` +
+					'so it is not moving through the list. The rows read so far were not returned: they ' +
+					'would be a partial list presented as a whole one.',
+			});
+		}
+		previousHead = head;
+
+		for (const row of batch) rows.push(options.mapRow === undefined ? row : options.mapRow(row));
 
 		if (batch.length < wanted) break;
 	}

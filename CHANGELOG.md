@@ -12,6 +12,39 @@ unavoidable it is a major version, and this file says exactly what to change and
 Below 1.0.0 that slot is the minor number, which is what semantic versioning reserves it for,
 and a release that renames or removes anything says **action required** in its heading.
 
+## [0.5.0] — 2026-11-12
+
+### Added
+
+- **Custom API Call** — a resource with one operation that calls any Tech API method by its
+  path: GET or POST, query parameters and body as JSON. It is for a method the node does not
+  cover yet. The node attaches the key itself and sends the request only to the account address
+  in the credential: the path is refused if it carries a scheme, a host, a query string, a
+  `.` or `..` segment or an escaped character. Arrays in the query go out as `key[]=1&key[]=2`,
+  the form GetCourse reads. **Full Response** returns the whole answer — `status`, `message`,
+  `code`, `errors`, `data` — instead of `data` split into items. The credential still has no
+  `authenticate` block, so it is still not offered in the HTTP Request node.
+- **Offset** under **Options** on Offer → Get Many, Offer → Get Many Tags and Order → Get Many
+  Tags. With Return All off it reads Limit rows from that point, so a long list can be read in
+  parts; with Return All on it reads from that point to the end.
+- **Fields** under **Options** on Offer → Get Many: the offer keys to keep, comma-separated, in
+  any case. Each offer is trimmed as its page arrives, so a long list no longer has to hold
+  every offer's products and params in memory.
+
+### Fixed
+
+- **Return All stopped at 50 000 rows.** The paging walk refused to go past 500 pages of 100 and
+  failed with «More than 50000 rows to read», so Offer → Get Many, Offer → Get Many Tags and
+  Order → Get Many Tags could not read a school with more rows than that at all. The ceiling
+  was there to stop a server that ignores the offset from being read forever; the walk now
+  checks for exactly that — a page that opens with the same row as the one before — and fails
+  on the second request instead of the 500th. The page ceiling is still there as a last resort,
+  at 20 000 pages.
+- **Offer lists are read 250 rows a page instead of 100**, which reads a long list in less than
+  half the requests.
+- **A path GetCourse has no method for** is reported as such. It used to be blamed on a custom
+  domain or a proxy.
+
 ## [0.4.2] — 2026-10-13
 
 ### Changed
@@ -238,6 +271,8 @@ disagree, the code follows the service and says so in a comment at the point it 
 - Published from GitHub Actions with an npm provenance statement, which n8n has required of
   submitted nodes since 1 May 2026.
 
+[0.5.0]: https://github.com/zenland-dev/n8n-nodes-getcourse/releases/tag/0.5.0
+[0.4.2]: https://github.com/zenland-dev/n8n-nodes-getcourse/releases/tag/0.4.2
 [0.4.1]: https://github.com/zenland-dev/n8n-nodes-getcourse/releases/tag/0.4.1
 [0.4.0]: https://github.com/zenland-dev/n8n-nodes-getcourse/releases/tag/0.4.0
 [0.3.0]: https://github.com/zenland-dev/n8n-nodes-getcourse/releases/tag/0.3.0
