@@ -45,6 +45,8 @@ export interface TechRequestOptions {
 	 * and answer 500 to `ids=1,2` and to a repeated `ids`.
 	 */
 	arrayFormat?: IHttpRequestOptions['arrayFormat'];
+	/** A body sent as bytes, e.g. a form with files, instead of the JSON body. */
+	rawBody?: { data: Buffer; contentType: string };
 }
 
 interface AccountConnection {
@@ -149,6 +151,16 @@ export async function techApiRequest(
 	requestOptions.headers = { Authorization: account.authorization, ...options.headers };
 	if (body !== undefined) requestOptions.body = body;
 
+	// With `json` on, n8n would encode the bytes as JSON. Off, the answer arrives
+	// as text and is parsed below.
+	const rawBody = options.rawBody;
+	if (rawBody !== undefined) {
+		requestOptions.body = rawBody.data;
+		requestOptions.json = false;
+		requestOptions.encoding = 'text';
+		requestOptions.headers = { ...requestOptions.headers, 'Content-Type': rawBody.contentType };
+	}
+
 	const query = compactQuery(qs);
 	if (Object.keys(query).length > 0) requestOptions.qs = query;
 	if (options.arrayFormat !== undefined) requestOptions.arrayFormat = options.arrayFormat;
@@ -179,7 +191,8 @@ export async function techApiRequest(
 
 		assertNoRedirect.call(this, response, url);
 
-		const envelope = readEnvelope.call(this, response.body, url, status);
+		const answer = rawBody === undefined ? response.body : parsedText(response.body);
+		const envelope = readEnvelope.call(this, answer, url, status);
 
 		if (status === 429 || (method === 'GET' && RETRYABLE_READ_STATUSES.has(status))) {
 			if (attempt < maxAttempts) {
@@ -195,6 +208,16 @@ export async function techApiRequest(
 		}
 
 		return options.fullResponse === true ? envelope : envelope.data;
+	}
+}
+
+/** JSON that arrived as text; text that is not JSON stays text for the caller to refuse. */
+function parsedText(body: unknown): unknown {
+	if (typeof body !== 'string') return body;
+	try {
+		return JSON.parse(body) as unknown;
+	} catch {
+		return body;
 	}
 }
 

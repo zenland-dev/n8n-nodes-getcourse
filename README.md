@@ -189,6 +189,15 @@ negative number, takes them away. It names the user by numeric ID only, as its s
 does. The specification says the answer is the history record the change made. A successful
 change has not been tried on a live account yet, only the refusal of a scale that does not exist.
 
+### Answers to lessons
+
+**Add Comment to Answer** can carry files: name the binary fields of the input item in **Input Binary
+Fields**, separated by commas. GetCourse takes up to 5 files of up to 5 MB each with one comment.
+
+**Set Answer Status** takes New, Accepted, Declined and Viewed for a homework answer, and New,
+Accepted and Viewed for a comment. On a homework answer Viewed marks its comments as read and does
+not change the status of the answer itself.
+
 ### Mailings
 
 Three reads on the School resource, all added to the Tech API in September 2026.

@@ -7,6 +7,8 @@ import type {
 import { NodeOperationError } from 'n8n-workflow';
 
 import { returnAllProperties } from '../../descriptions/common';
+import { formWithFiles } from '../../helpers/multipart';
+import type { FormFile } from '../../helpers/multipart';
 import { applyLimit, toItems } from '../../helpers/request';
 import { unknownOperation } from '../../../../../utils/router';
 import { techApiRequest } from '../../transport';
@@ -91,6 +93,16 @@ export const description: INodeProperties[] = [
 		description: 'Текст комментария',
 	},
 	{
+		displayName: 'Input Binary Fields',
+		name: 'binaryPropertyNames',
+		type: 'string',
+		default: '',
+		displayOptions: showFor(['addComment']),
+		placeholder: 'data, attachment_1',
+		description:
+			'Файлы к комментарию: имена полей с двоичными данными через запятую. GetCourse takes up to 5 files of up to 5 MB each. Leave empty for a comment without files.',
+	},
+	{
 		displayName: 'Author User ID',
 		name: 'authorUserId',
 		type: 'string',
@@ -125,11 +137,12 @@ export const description: INodeProperties[] = [
 			{
 				name: 'Viewed (Просмотрен)',
 				value: 'viewed',
-				description: 'Просмотрен — комментарий only, and refused on a homework answer',
+				description:
+					'Просмотрен. On a комментарий it is a status; on a задание it marks its comments as read and leaves the status of the answer alone.',
 			},
 		],
 		description:
-			'Новый статус ответа. The four values are the union of two disjoint sets: для задания — new, accepted, declined; для комментария — new, accepted, viewed. GetCourse answers the wrong pairing with a 400, and the type field of a row from Get Many Answers is what says which of the two it is.',
+			'Новый статус ответа. Для задания — new, accepted, declined, viewed; для комментария — new, accepted, viewed. GetCourse answers the wrong pairing with a 400, and the type field of a row from Get Many Answers is what says which of the two it is.',
 	},
 ];
 
@@ -187,6 +200,42 @@ async function getAnswers(
 	return applyLimit(rows, returnAll, limit).map((row) => ({ json: row }));
 }
 
+/** What GetCourse takes with one comment. */
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+/** The files named in Input Binary Fields, checked before anything is sent. */
+async function commentFiles(this: IExecuteFunctions, itemIndex: number): Promise<FormFile[]> {
+	const names = String(this.getNodeParameter('binaryPropertyNames', itemIndex, '') ?? '')
+		.split(',')
+		.map((name) => name.trim())
+		.filter((name) => name !== '');
+
+	if (names.length > MAX_FILES) {
+		throw new NodeOperationError(this.getNode(), 'Too many files for one comment', {
+			description: `GetCourse takes up to ${MAX_FILES} files with a comment, and Input Binary Fields names ${names.length}.`,
+			itemIndex,
+		});
+	}
+
+	const files: FormFile[] = [];
+	for (const name of names) {
+		const meta = this.helpers.assertBinaryData(itemIndex, name);
+		const data = await this.helpers.getBinaryDataBuffer(itemIndex, name);
+
+		if (data.length > MAX_FILE_BYTES) {
+			throw new NodeOperationError(this.getNode(), 'The file is too large for a comment', {
+				description: `${meta.fileName ?? name} is over the 5 MB GetCourse takes per file.`,
+				itemIndex,
+			});
+		}
+
+		files.push({ name: meta.fileName ?? name, mimeType: meta.mimeType, data });
+	}
+
+	return files;
+}
+
 /**
  * `POST /lesson/add-comment-to-lesson-answer`.
  *
@@ -224,11 +273,18 @@ async function addComment(
 		});
 	}
 
-	const data = await techApiRequest.call(this, 'POST', '/lesson/add-comment-to-lesson-answer', {
-		lessonAnswerId,
-		text,
-		userId,
-	});
+	const comment = { lessonAnswerId, text, userId };
+	const files = await commentFiles.call(this, itemIndex);
+	const endpoint = '/lesson/add-comment-to-lesson-answer';
+
+	// Without files the JSON body stays as it was; with them GetCourse wants a form
+	// whose `payload` field holds the same JSON.
+	const data =
+		files.length === 0
+			? await techApiRequest.call(this, 'POST', endpoint, comment)
+			: await techApiRequest.call(this, 'POST', endpoint, undefined, undefined, {
+					rawBody: formWithFiles({ payload: JSON.stringify(comment) }, 'attached_files[]', files),
+				});
 
 	// The fallback is shaped like the `LessonAnswerComment` the endpoint would
 	// have returned, so a workflow reading `comment_text` keeps working on the

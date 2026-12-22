@@ -12,6 +12,21 @@ unavoidable it is a major version, and this file says exactly what to change and
 Below 1.0.0 that slot is the minor number, which is what semantic versioning reserves it for,
 and a release that renames or removes anything says **action required** in its heading.
 
+## [0.6.1] — 2026-12-22
+
+### Added
+
+- **Lesson → Add Comment to Answer** sends files with the comment. Name the binary fields in
+  **Input Binary Fields**, up to 5 files of up to 5 MB each; the node checks both limits before
+  sending. Left empty, the request is the same as before. In the Tech API specification since
+  December 2026; checked offline, not on a live school.
+
+### Changed
+
+- **Lesson → Set Answer Status**: the descriptions now say that Viewed works for a homework answer
+  too. It marks the comments of the answer as read and leaves the status of the answer alone.
+  GetCourse used to refuse this pair; the node never blocked it, so nothing changes in the request.
+
 ## [0.6.0] — 2026-11-12
 
 ### Added
